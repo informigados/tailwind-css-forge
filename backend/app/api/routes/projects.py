@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Request
 
 from app.schemas.project import ProjectImportRequest, ProjectImportResponse, ProjectSummary
-
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
 @router.post("/import", response_model=ProjectImportResponse, status_code=201)
 def import_project(payload: ProjectImportRequest, request: Request) -> ProjectImportResponse:
-    project = request.app.state.project_service.import_project(payload.source_path)
+    preferences = request.app.state.settings_service.get_settings()
+    workspace_root = Path(preferences.default_workspace_path) if preferences.default_workspace_path else None
+    project = request.app.state.project_service.import_project(payload.source_path, workspace_root=workspace_root)
     return ProjectImportResponse(project=project)
 
 

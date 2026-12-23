@@ -30,7 +30,8 @@ describe("AppShell", () => {
 
     expect(screen.getByRole("link", { name: /Dashboard/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Import/ })).toBeInTheDocument();
-    expect(screen.getByText("Turn Tailwind chaos into a controlled pipeline.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#forge-main");
     expect(screen.getByText("content")).toBeInTheDocument();
   });
 });

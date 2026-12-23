@@ -30,23 +30,34 @@ class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
     ...init,
+    headers,
   });
 
   if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new ApiError(payload?.detail ?? translate("api.communicationFailed"), response.status);
+    const payload = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    const message = typeof payload?.detail === "string"
+      ? payload.detail
+      : translate("api.communicationFailed");
+    throw new ApiError(message, response.status);
   }
 
   return (await response.json()) as T;
 }
 
 export const api = {
+  buildProgressUrl(buildId: string): URL {
+    const url = new URL(API_BASE_URL, window.location.href);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    url.pathname = `${url.pathname.replace(/\/api\/?$/, "")}/ws/builds/${encodeURIComponent(buildId)}`;
+    return url;
+  },
+
   async getHealth(): Promise<HealthStatus> {
     return request<HealthStatus>("/health");
   },
@@ -78,7 +89,7 @@ export const api = {
     return request<AnalysisSummary>(`/projects/${projectId}/analysis/latest`);
   },
 
-  async buildProject(projectId: string, minify: boolean): Promise<BuildStartResponse> {
+  async buildProject(projectId: string, minify?: boolean): Promise<BuildStartResponse> {
     return request<BuildStartResponse>(`/projects/${projectId}/build`, {
       method: "POST",
       body: JSON.stringify({ minify }),

@@ -4,7 +4,6 @@ from fastapi import APIRouter, Request
 
 from app.schemas.i18n import I18nMetadataResponse
 
-
 router = APIRouter(tags=["i18n"])
 
 

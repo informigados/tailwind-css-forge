@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ssl
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -84,12 +85,12 @@ class FakeParamikoModule:
     def RejectPolicy(self) -> FakePolicy:
         return FakePolicy("reject")
 
-    def HostKeys(self) -> "FakeHostKeys":
+    def HostKeys(self) -> FakeHostKeys:
         host_keys = FakeHostKeys()
         self.host_keys_instances.append(host_keys)
         return host_keys
 
-    def Transport(self, sock) -> "FakeTransport":
+    def Transport(self, sock) -> FakeTransport:
         return FakeTransport(sock)
 
 
@@ -138,7 +139,9 @@ class FakeTransport:
 def test_ftp_publisher_uses_explicit_ftps_by_default(monkeypatch) -> None:
     fake_tls_instances: list[FakeFtpTls] = []
 
-    def fake_tls_factory():
+    def fake_tls_factory(*, context):
+        assert context.verify_mode == ssl.CERT_REQUIRED
+        assert context.check_hostname
         instance = FakeFtpTls()
         fake_tls_instances.append(instance)
         return instance

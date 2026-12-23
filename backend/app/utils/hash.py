@@ -14,10 +14,10 @@ def calculate_directory_fingerprint(path: Path, ignored_names: tuple[str, ...]) 
 
         relative = item.relative_to(path).as_posix()
         if item.is_dir():
-            digest.update(f"dir:{relative}".encode("utf-8"))
+            digest.update(f"dir:{relative}".encode())
             continue
 
         stat = item.stat()
-        digest.update(f"file:{relative}:{stat.st_size}:{int(stat.st_mtime)}".encode("utf-8"))
+        digest.update(f"file:{relative}:{stat.st_size}:{int(stat.st_mtime)}".encode())
 
     return digest.hexdigest()

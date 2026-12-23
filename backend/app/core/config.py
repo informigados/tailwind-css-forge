@@ -4,6 +4,7 @@ import json
 import os
 from dataclasses import dataclass
 from functools import lru_cache
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 
@@ -12,9 +13,13 @@ def _repo_root() -> Path:
 
 
 def _load_product_metadata(repo_root: Path) -> dict[str, str]:
+    try:
+        package_version = version("tailwind-css-forge-backend")
+    except PackageNotFoundError:
+        package_version = "1.1.0"
     defaults = {
         "app_name": "Tailwind CSS Forge",
-        "version": "0.1.0",
+        "version": package_version,
     }
     candidates = [
         repo_root / "forge-product.json",

@@ -5,7 +5,6 @@ from pathlib import Path
 
 from app.utils.fs import iter_files
 
-
 PLAY_CDN_V4_PATTERN = re.compile(r"@tailwindcss/browser(?:@\d+)?", re.IGNORECASE)
 LEGACY_CDN_PATTERN = re.compile(r"cdn\.tailwindcss\.com", re.IGNORECASE)
 TAILWIND_STYLE_BLOCK_PATTERN = re.compile(

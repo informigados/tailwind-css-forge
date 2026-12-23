@@ -4,7 +4,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-
 PublishProtocol = Literal["ftp", "sftp"]
 FtpSecurityMode = Literal["explicit_tls", "insecure_plaintext"]
 SftpHostKeyPolicy = Literal["strict", "trust_on_first_use"]

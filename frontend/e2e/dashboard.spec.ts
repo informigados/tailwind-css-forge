@@ -59,8 +59,16 @@ test("dashboard renders in english when locale is en-US", async ({ page }) => {
   await page.goto("/");
 
   await expect(page.getByRole("link", { name: /Dashboard/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Import \/$/ })).toBeVisible();
+  await expect(page.getByRole("navigation").getByRole("link", { name: "Import" })).toBeVisible();
   await expect(page.getByText("Recent projects")).toBeVisible();
   await expect(page.getByText(/^Demo$/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Open analysis" })).toBeVisible();
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect(page.getByRole("navigation")).toBeHidden();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Import" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Import" })).toBeVisible();
+  await expect(page.getByRole("navigation")).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

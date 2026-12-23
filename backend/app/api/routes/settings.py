@@ -4,7 +4,6 @@ from fastapi import APIRouter, Request
 
 from app.schemas.settings import SettingsResponse, SettingsUpdateRequest
 
-
 router = APIRouter(tags=["settings"])
 
 

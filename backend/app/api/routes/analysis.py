@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from app.schemas.analysis import AnalyzeProjectResponse, AnalysisSummary
-
+from app.schemas.analysis import AnalysisSummary, AnalyzeProjectResponse
 
 router = APIRouter(prefix="/projects", tags=["analysis"])
 

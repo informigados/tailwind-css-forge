@@ -9,6 +9,15 @@ from app.core.config import get_settings
 from app.main import create_app
 
 
+def test_untrusted_origin_cannot_mutate_local_workspace(client) -> None:
+    response = client.post(
+        "/api/projects/import",
+        headers={"Origin": "https://untrusted.example"},
+        json={"source_path": "unused"},
+    )
+    assert response.status_code == 403
+
+
 def test_rate_limit_blocks_repeated_mutating_requests(tmp_path: Path) -> None:
     runtime_path = tmp_path / "runtime"
     source_path = tmp_path / "site"

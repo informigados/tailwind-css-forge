@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from app.db.session import Database
 
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import threading
 import uuid
@@ -17,9 +18,11 @@ from app.builders.vite_builder import ViteBuilder
 from app.core.build_context import BuildContext
 from app.db.session import Database
 from app.reports.report_generator import ReportGenerator
+from app.schemas.analysis import AnalysisSummary
 from app.schemas.build import BuildSummary
 from app.services.analysis_service import AnalysisService
 from app.services.project_service import ProjectService
+from app.services.settings_service import SettingsService
 from app.utils.process import ProcessExecutionError, ProcessRunner
 from app.utils.time import utc_now_iso
 
@@ -29,25 +32,30 @@ class BuildCancelledError(RuntimeError):
 
 
 class BuildService:
-    terminal_statuses = {"success", "failed", "cancelled"}
+    terminal_statuses = frozenset({"success", "failed", "cancelled"})
 
     def __init__(
         self,
         database: Database,
         project_service: ProjectService,
         analysis_service: AnalysisService,
+        settings_service: SettingsService,
         report_generator: ReportGenerator | None = None,
         process_runner: ProcessRunner | None = None,
     ) -> None:
         self.database = database
         self.project_service = project_service
         self.analysis_service = analysis_service
+        self.settings_service = settings_service
         self.report_generator = report_generator or ReportGenerator()
-        self.process_runner = process_runner or ProcessRunner()
+        self.process_runner = process_runner or ProcessRunner(
+            timeout_seconds=lambda: settings_service.get_settings().build_timeout_seconds,
+        )
         self._threads: dict[str, threading.Thread] = {}
         self._threads_lock = threading.Lock()
 
-    def start_build(self, project_id: str, *, minify: bool = True) -> BuildSummary:
+    def start_build(self, project_id: str, *, minify: bool | None = None) -> BuildSummary:
+        preferences = self.settings_service.get_settings()
         project = self.project_service.get_project(project_id)
         analysis = self.analysis_service.get_latest_analysis(project_id)
         build_plan = analysis.build_plan
@@ -71,21 +79,18 @@ class BuildService:
                 detail=f"Estratégia `{analysis.strategy_hint}` ainda não foi implementada no builder real.",
             )
 
-        running_build = self._get_running_build_for_project(project_id)
-        if running_build:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Já existe um build em andamento para este projeto: {running_build.id}.",
-            )
-
         build_id = f"build_{uuid.uuid4().hex[:12]}"
         started_at = utc_now_iso()
-        self.database.execute(
+        queued = self.database.execute(
             """
             INSERT INTO builds (
                 id, project_id, analysis_id, strategy_used, status, progress_percent,
                 current_step, current_message, cancel_requested, started_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            )
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            WHERE NOT EXISTS (
+                SELECT 1 FROM builds WHERE project_id = ? AND status IN ('queued', 'running')
+            )
             """,
             (
                 build_id,
@@ -98,12 +103,23 @@ class BuildService:
                 "Build aguardando início.",
                 0,
                 started_at,
+                project_id,
             ),
         )
+        if not queued.rowcount:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Já existe um build em andamento para este projeto.",
+            )
 
         worker = threading.Thread(
             target=self._run_build_job,
-            args=(build_id, project_id, analysis.id, analysis.strategy_hint, bool(minify), project.workspace_path),
+            args=(build_id, project_id, analysis, analysis.strategy_hint, project.workspace_path),
+            kwargs={
+                "minify": preferences.default_minify if minify is None else minify,
+                "backup_before_build": preferences.backup_before_build,
+                "detailed_logs": preferences.detailed_logs,
+            },
             daemon=True,
             name=f"forge-build-{build_id}",
         )
@@ -113,22 +129,22 @@ class BuildService:
         return self.get_build(build_id)
 
     def cancel_build(self, build_id: str) -> BuildSummary:
+        result = self.database.execute(
+            """
+            UPDATE builds
+            SET cancel_requested = 1, current_message = ?
+            WHERE id = ? AND status IN ('queued', 'running')
+            """,
+            ("Cancelamento solicitado pelo usuário.", build_id),
+        )
         build = self.get_build(build_id)
-        if build.status in self.terminal_statuses:
+        if not result.rowcount:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Não é possível cancelar um build que já foi finalizado.",
             )
 
-        self.database.execute(
-            """
-            UPDATE builds
-            SET cancel_requested = 1, current_message = ?
-            WHERE id = ?
-            """,
-            ("Cancelamento solicitado pelo usuário.", build_id),
-        )
-        return self.get_build(build_id)
+        return build
 
     def list_project_builds(self, project_id: str) -> list[BuildSummary]:
         self.project_service.get_project(project_id)
@@ -185,13 +201,15 @@ class BuildService:
         self,
         build_id: str,
         project_id: str,
-        analysis_id: str,
+        analysis: AnalysisSummary,
         strategy_hint: str,
-        minify: bool,
         workspace_path_raw: str,
+        *,
+        minify: bool,
+        backup_before_build: bool,
+        detailed_logs: bool,
     ) -> None:
         workspace_path = Path(workspace_path_raw)
-        analysis = self.analysis_service.get_latest_analysis(project_id)
         build_plan = analysis.build_plan
         start_clock = perf_counter()
         context = BuildContext(
@@ -199,7 +217,7 @@ class BuildService:
             build_id=build_id,
             workspace_path=workspace_path,
             src_path=workspace_path / "src",
-            dist_path=workspace_path / "dist",
+            dist_path=workspace_path / "artifacts" / build_id / "dist",
             temp_path=workspace_path / "temp" / build_id,
             reports_path=workspace_path / "reports",
             backups_path=workspace_path / "backups",
@@ -214,33 +232,34 @@ class BuildService:
             ),
             cancel_check=lambda: self._ensure_not_cancelled(build_id),
         )
-        context.temp_path.mkdir(parents=True, exist_ok=True)
-        context.reports_path.mkdir(parents=True, exist_ok=True)
-        context.backups_path.mkdir(parents=True, exist_ok=True)
-
-        self._update_progress(
-            build_id,
-            status="running",
-            percent=5,
-            step="Starting build",
-                message="Preparando workspace e criando backup antes do build.",
-        )
-
         try:
-            self._ensure_not_cancelled(build_id)
-            self._create_backup(context)
+            context.temp_path.mkdir(parents=True, exist_ok=True)
+            context.reports_path.mkdir(parents=True, exist_ok=True)
             self._update_progress(
                 build_id,
-                percent=10,
-                step="Backup complete",
-                message="Backup de src concluído com sucesso.",
+                status="running",
+                percent=5,
+                step="Starting build",
+                message="Preparando workspace para o build.",
             )
+            self._ensure_not_cancelled(build_id)
+            if backup_before_build:
+                self._create_backup(context)
+                self._update_progress(
+                    build_id,
+                    percent=10,
+                    step="Backup complete",
+                    message="Backup de src concluído com sucesso.",
+                )
 
             builder = self._select_builder(strategy_hint)
             builder_result = builder.build(context, minify=minify)
+            self._ensure_not_cancelled(build_id)
             duration_ms = int((perf_counter() - start_clock) * 1000)
             builder_result["duration_ms"] = duration_ms
             command_logs = builder_result.pop("command_logs", [])
+            if not detailed_logs:
+                command_logs = []
             log_output = "\n\n".join(["Build completed successfully.", *command_logs]).strip()
             report_paths = self.report_generator.generate(context, builder_result, log_output)
             output_path = str(context.dist_path)
@@ -308,10 +327,11 @@ class BuildService:
                 context=context,
                 strategy_hint=strategy_hint,
                 start_clock=start_clock,
-                error_text=str(exc),
-                log_output=exc.output,
+                error_text=str(exc) if detailed_logs else f"Comando encerrou com código {exc.returncode}.",
+                log_output=exc.output if detailed_logs else f"Comando encerrou com código {exc.returncode}.",
             )
         except Exception as exc:
+            logging.getLogger(__name__).exception("Build %s failed", build_id)
             self._handle_failed_build(
                 build_id=build_id,
                 project_id=project_id,
@@ -345,7 +365,11 @@ class BuildService:
             "errors": [error_text],
             "duration_ms": duration_ms,
         }
-        report_paths = self.report_generator.generate(context, failed_result, log_output)
+        try:
+            report_paths = self.report_generator.generate(context, failed_result, log_output)
+        except OSError:
+            logging.getLogger(__name__).exception("Could not write report for build %s", build_id)
+            report_paths = {}
         self.database.execute(
             """
             UPDATE builds
@@ -361,8 +385,8 @@ class BuildService:
                 utc_now_iso(),
                 duration_ms,
                 str(context.dist_path),
-                report_paths["markdown_path"],
-                report_paths["log_path"],
+                report_paths.get("markdown_path"),
+                report_paths.get("log_path"),
                 build_id,
             ),
         )
@@ -400,7 +424,8 @@ class BuildService:
         backup_path = context.backups_path / f"{context.build_id}-src"
         if backup_path.exists():
             shutil.rmtree(backup_path)
-        shutil.copytree(context.src_path, backup_path)
+        backup_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(context.src_path, backup_path, ignore=shutil.ignore_patterns("node_modules"))
 
     def _select_builder(self, strategy: str):
         if strategy in {"play_cdn_conversion", "cdn_legacy"}:
@@ -415,23 +440,8 @@ class BuildService:
             return LegacyBuilder(process_runner=self.process_runner)
         raise HTTPException(
             status_code=status.HTTP_501_NOT_IMPLEMENTED,
-                detail=f"Estratégia `{strategy}` ainda não foi implementada no builder real.",
+            detail=f"Estratégia `{strategy}` ainda não foi implementada no builder real.",
         )
-
-    def _get_running_build_for_project(self, project_id: str) -> BuildSummary | None:
-        row = self.database.fetch_one(
-            """
-            SELECT id, project_id, analysis_id, strategy_used, status, progress_percent,
-                   current_step, current_message, cancel_requested, started_at, finished_at,
-                   duration_ms, output_path, report_path, log_path
-            FROM builds
-            WHERE project_id = ? AND status IN ('queued', 'running')
-            ORDER BY started_at DESC
-            LIMIT 1
-            """,
-            (project_id,),
-        )
-        return self._to_build_summary(row) if row else None
 
     def _to_build_summary(self, row: dict) -> BuildSummary:
         row = dict(row)

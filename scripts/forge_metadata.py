@@ -14,7 +14,7 @@ DEFAULT_PRODUCT_METADATA: dict[str, Any] = {
     "app_slug": "tailwind-css-forge",
     "publisher": "Tailwind CSS Forge",
     "company_name": "Tailwind CSS Forge",
-    "version": "0.1.0",
+    "version": "1.1.0",
     "bundle_format_version": 1,
     "windows": {
         "app_id": "{{7E4B78F2-D29E-4A72-97DA-3576E8650B54}",
@@ -76,13 +76,14 @@ def sync_installer_assets(repo_root: Path | None = None) -> dict[str, Path]:
 
 def render_inno_version_include(metadata: dict[str, Any]) -> str:
     windows = metadata["windows"]
+    app_id = str(windows["app_id"]).replace("{", "{{")
     lines = [
         "; Arquivo gerado por scripts/render_installer_assets.py",
         f'#define MyAppName "{_escape_inno(metadata["app_name"])}"',
         f'#define MyAppVersion "{_escape_inno(metadata["version"])}"',
         f'#define MyAppPublisher "{_escape_inno(metadata["publisher"])}"',
         f'#define MyAppExeName "{_escape_inno(windows["launcher_bat"])}"',
-        f'#define MyAppId "{_escape_inno(windows["app_id"])}"',
+        f'#define MyAppId "{_escape_inno(app_id)}"',
         f'#define MyOutputBaseFilename "{_escape_inno(windows["output_base_filename"])}"',
         "",
     ]

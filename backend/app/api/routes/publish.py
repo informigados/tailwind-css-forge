@@ -13,7 +13,6 @@ from app.schemas.publish import (
     PublishResultResponse,
 )
 
-
 router = APIRouter(tags=["publish"])
 
 

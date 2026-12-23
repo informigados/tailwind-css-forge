@@ -14,12 +14,6 @@ function isTerminalStatus(status: string) {
   return ["success", "failed", "cancelled"].includes(status);
 }
 
-function resolveWebSocketUrl(buildId: string) {
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const host = window.location.port === "5173" ? "127.0.0.1:8000" : window.location.host;
-  return `${protocol}//${host}/ws/builds/${buildId}`;
-}
-
 export function BuildPage() {
   const { t } = useI18n();
   const { projectId = "" } = useParams();
@@ -32,7 +26,19 @@ export function BuildPage() {
   const [isBuilding, setIsBuilding] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [isExporting, setIsExporting] = useState<string | null>(null);
-  const [minify, setMinify] = useState(true);
+  const [defaultMinify, setDefaultMinify] = useState(true);
+  const [minifyOverride, setMinifyOverride] = useState<boolean>();
+  const minify = minifyOverride ?? defaultMinify;
+
+  useEffect(() => {
+    let disposed = false;
+    void api.getSettings().then((settings) => {
+      if (!disposed) setDefaultMinify(settings.default_minify);
+    }).catch(() => {
+      // The API can still apply the saved default when no override is selected.
+    });
+    return () => { disposed = true; };
+  }, []);
 
   async function refreshBuilds() {
     if (!projectId) {
@@ -47,8 +53,11 @@ export function BuildPage() {
     if (!projectId) {
       return;
     }
-    refreshBuilds()
+    let disposed = false;
+    api.listBuilds(projectId)
       .then((payload) => {
+        if (disposed) return;
+        setBuilds(payload);
         const running = payload.find((build) => !isTerminalStatus(build.status));
         if (running) {
           setActiveBuildId(running.id);
@@ -60,9 +69,12 @@ export function BuildPage() {
           setFocusedBuildId(latestFinished.id);
         }
       })
-      .catch((error: unknown) =>
-        setMessage(error instanceof ApiError ? error.message : t("build.messageLoadFailed")),
-      );
+      .catch((error: unknown) => {
+        if (!disposed) {
+          setMessage(error instanceof ApiError ? error.message : t("build.messageLoadFailed"));
+        }
+      });
+    return () => { disposed = true; };
   }, [projectId, t]);
 
   useEffect(() => {
@@ -70,15 +82,31 @@ export function BuildPage() {
       return;
     }
 
+    const buildId = activeBuildId;
     let disposed = false;
-    const socket = new WebSocket(resolveWebSocketUrl(activeBuildId));
-    const poller = window.setInterval(async () => {
+    let finished = false;
+    let timer: number;
+    const socket = new WebSocket(api.buildProgressUrl(buildId));
+
+    function updateProgress(payload: BuildProgressEvent) {
+      if (disposed || finished) return;
+      setLiveProgress(payload);
+      if (!isTerminalStatus(payload.status)) return;
+
+      finished = true;
+      window.clearTimeout(timer);
+      setBuilds((current) => current.map((build) => build.id === payload.build_id
+        ? { ...build, ...payload, current_step: payload.step, current_message: payload.message }
+        : build));
+      setFocusedBuildId(payload.build_id);
+      setActiveBuildId(null);
+      void refreshBuilds().catch(() => setMessage(t("build.messageLoadFailed")));
+    }
+
+    async function poll() {
       try {
-        const build = await api.getBuild(activeBuildId);
-        if (disposed) {
-          return;
-        }
-        setLiveProgress({
+        const build = await api.getBuild(buildId);
+        updateProgress({
           type: "progress",
           build_id: build.id,
           status: build.status,
@@ -89,38 +117,25 @@ export function BuildPage() {
           started_at: build.started_at,
           finished_at: build.finished_at,
         });
-        if (isTerminalStatus(build.status)) {
-          window.clearInterval(poller);
-          setActiveBuildId(null);
-          setFocusedBuildId(build.id);
-          await refreshBuilds();
-        }
       } catch {
-        window.clearInterval(poller);
+        // Retry when the local API is temporarily unavailable.
+      } finally {
+        if (!disposed && !finished) timer = window.setTimeout(poll, 1500);
       }
-    }, 1500);
+    }
 
-    socket.onmessage = async (event) => {
-      const payload = JSON.parse(event.data) as BuildProgressEvent;
-      if (disposed) {
-        return;
+    timer = window.setTimeout(poll, 1500);
+    socket.onmessage = (event) => {
+      try {
+        updateProgress(JSON.parse(event.data) as BuildProgressEvent);
+      } catch {
+        // Polling also handles disconnected or invalid WebSocket responses.
       }
-      setLiveProgress(payload);
-      if (isTerminalStatus(payload.status)) {
-        window.clearInterval(poller);
-        setActiveBuildId(null);
-        setFocusedBuildId(payload.build_id);
-        await refreshBuilds();
-      }
-    };
-
-    socket.onerror = () => {
-      // Polling remains active as fallback.
     };
 
     return () => {
       disposed = true;
-      window.clearInterval(poller);
+      window.clearTimeout(timer);
       socket.close();
     };
   }, [activeBuildId]);
@@ -131,11 +146,18 @@ export function BuildPage() {
       return;
     }
 
+    let disposed = false;
+    setFocusedLog("");
     api
       .getBuildLog(focusedBuildId)
-      .then((payload) => setFocusedLog(payload.log))
-      .catch(() => setFocusedLog(t("build.messageLogUnavailable")));
-  }, [focusedBuildId, t]);
+      .then((payload) => {
+        if (!disposed) setFocusedLog(payload.log);
+      })
+      .catch(() => {
+        if (!disposed) setFocusedLog(t("build.messageLogUnavailable"));
+      });
+    return () => { disposed = true; };
+  }, [focusedBuildId, activeBuildId, t]);
 
   const focusedBuild = useMemo(
     () => builds.find((build) => build.id === focusedBuildId) ?? null,
@@ -150,7 +172,7 @@ export function BuildPage() {
     setMessage(null);
 
     try {
-      const payload = await api.buildProject(projectId, minify);
+      const payload = await api.buildProject(projectId, minifyOverride);
       setActiveBuildId(payload.build.id);
       setFocusedBuildId(payload.build.id);
       setLiveProgress({
@@ -238,7 +260,7 @@ export function BuildPage() {
             <button
               type="button"
               onClick={handleBuild}
-              disabled={!projectId || isBuilding || Boolean(visibleProgress)}
+              disabled={!projectId || isBuilding || Boolean(activeBuildId)}
               className="forge-button forge-button-primary"
             >
               {isBuilding ? t("build.starting") : t("build.run")}
@@ -249,7 +271,7 @@ export function BuildPage() {
         <label className="forge-subtitle flex items-center gap-3 text-sm">
           <input
             checked={minify}
-            onChange={(event) => setMinify(event.target.checked)}
+            onChange={(event) => setMinifyOverride(event.target.checked)}
             type="checkbox"
             className="forge-checkbox h-4 w-4 rounded"
           />

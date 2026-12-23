@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 
@@ -16,12 +17,15 @@ class ProcessExecutionError(RuntimeError):
 
 
 class ProcessRunner:
-    allowed_commands = {
+    allowed_commands = frozenset({
         ("npm", "install"),
         ("npx", "@tailwindcss/cli"),
         ("npx", "tailwindcss"),
         ("npx", "vite"),
-    }
+    })
+
+    def __init__(self, timeout_seconds: Callable[[], int] = lambda: 600) -> None:
+        self.timeout_seconds = timeout_seconds
 
     def run(self, command: list[str], cwd: Path, env: dict[str, str] | None = None) -> str:
         self._ensure_allowed(command, cwd)
@@ -31,6 +35,7 @@ class ProcessRunner:
             merged_env.update(env)
 
         try:
+            timeout = self.timeout_seconds()
             completed = subprocess.run(
                 normalized_command,
                 cwd=cwd,
@@ -38,7 +43,10 @@ class ProcessRunner:
                 check=False,
                 capture_output=True,
                 text=True,
+                timeout=timeout,
             )
+        except subprocess.TimeoutExpired as exc:
+            raise ProcessExecutionError(command, -1, f"Command timed out after {timeout} seconds.") from exc
         except FileNotFoundError as exc:
             raise ProcessExecutionError(command, -1, f"Executable not found for command: {' '.join(command)}") from exc
         output = "\n".join(part for part in (completed.stdout, completed.stderr) if part).strip()

@@ -2,8 +2,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from app.schemas.build import BuildCancelResponse, BuildStartRequest, BuildStartResponse, BuildSummary
-
+from app.schemas.build import (
+    BuildCancelResponse,
+    BuildStartRequest,
+    BuildStartResponse,
+    BuildSummary,
+)
 
 router = APIRouter(tags=["builds"])
 

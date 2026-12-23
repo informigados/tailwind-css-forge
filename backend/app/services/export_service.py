@@ -20,7 +20,7 @@ class ExportService:
         self.build_service = build_service
         self.exports_root = exports_root
 
-    def export_build_zip(self, build_id: str) -> ExportSummary:
+    def export_build_zip(self, build_id: str, *, exports_root: Path | None = None) -> ExportSummary:
         build = self.build_service.get_build(build_id)
         if build.status != "success" or not build.output_path:
             raise HTTPException(
@@ -38,7 +38,13 @@ class ExportService:
 
         export_id = f"export_{uuid.uuid4().hex[:12]}"
         created_at = utc_now_iso()
-        output_path = self.exports_root / f"{build.project_id}-{build.id}.zip"
+        export_directory = (exports_root or self.exports_root).resolve()
+        if export_directory.is_relative_to(dist_path.resolve()):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="O diretório de exportação deve ficar fora dos arquivos do build.",
+            )
+        output_path = export_directory / f"{build.project_id}-{build.id}-{export_id}.zip"
         create_zip_from_directory(dist_path, output_path)
 
         self.database.execute(

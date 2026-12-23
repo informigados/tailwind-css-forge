@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import ClassVar
 
 from app.utils.fs import iter_files
 
 
 class FrameworkDetector:
-    dependency_map = {
+    dependency_map: ClassVar[dict[str, str]] = {
         "react": "react",
         "react-dom": "react",
         "next": "nextjs",

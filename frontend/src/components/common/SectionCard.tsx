@@ -19,10 +19,10 @@ export function SectionCard({
 }: SectionCardProps) {
   return (
     <section
-      className={`forge-surface-card rounded-[28px] p-6 backdrop-blur ${className}`}
+      className={`forge-surface-card min-w-0 rounded-2xl p-4 sm:p-6 ${className}`}
     >
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-2">
+        <div className="min-w-0 space-y-2">
           {eyebrow ? (
             <p className="forge-eyebrow text-[0.68rem] font-semibold uppercase tracking-[0.34em]">
               {eyebrow}

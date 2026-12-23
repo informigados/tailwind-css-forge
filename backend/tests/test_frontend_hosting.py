@@ -26,6 +26,9 @@ def test_serves_frontend_index_and_assets(tmp_path: Path) -> None:
     with TestClient(app) as client:
         root_response = client.get("/")
         asset_response = client.get("/assets/app.js")
+        (assets_dir / "new.js").write_text("console.log('updated');", encoding="utf-8")
+        rebuilt_asset = client.get("/assets/new.js")
+        missing_asset = client.get("/assets/missing.js")
         spa_response = client.get("/projects/import")
 
     os.environ.pop("FORGE_RUNTIME_PATH", None)
@@ -37,6 +40,8 @@ def test_serves_frontend_index_and_assets(tmp_path: Path) -> None:
     assert "Forge UI" in root_response.text
     assert asset_response.status_code == 200
     assert "console.log" in asset_response.text
+    assert "updated" in rebuilt_asset.text
+    assert missing_asset.status_code == 404
     assert spa_response.status_code == 200
     assert "Forge UI" in spa_response.text
 

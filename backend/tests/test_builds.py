@@ -131,6 +131,17 @@ def test_build_play_cdn_project_generates_dist_and_report(client, tmp_path: Path
     assert "npm install stubbed" in log_json["log"]
     assert "tailwind build stubbed" in log_json["log"]
 
+    project = client.get(f"/api/projects/{project_id}").json()
+    workspace_index = Path(project["workspace_path"]) / "src" / "index.html"
+    workspace_index.write_text("<html><body>Second build</body></html>", encoding="utf-8")
+    second_response = client.post(f"/api/projects/{project_id}/build", json={})
+    assert second_response.status_code == 202
+    second_build = _wait_for_terminal_build(client, second_response.json()["build"]["id"])
+    assert second_build["status"] == "success"
+    assert Path(second_build["output_path"]) != dist_path
+    assert "Second build" in (Path(second_build["output_path"]) / "index.html").read_text(encoding="utf-8")
+    assert (dist_path / "index.html").read_text(encoding="utf-8") == html_content
+
 
 def test_export_zip_creates_archive_from_successful_build(client, tmp_path: Path) -> None:
     _stub_process_runner(client)

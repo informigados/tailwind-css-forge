@@ -51,8 +51,8 @@ class WorkspaceService:
 
         return source_path
 
-    def create_workspace(self, project_id: str) -> Path:
-        workspace_path = ensure_directory(self.settings.workspaces_path / project_id)
+    def create_workspace(self, project_id: str, *, root: Path | None = None) -> Path:
+        workspace_path = ensure_directory(((root or self.settings.workspaces_path) / project_id).resolve())
         for directory_name in (
             "original_snapshot",
             "src",

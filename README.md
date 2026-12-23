@@ -5,7 +5,7 @@ A local toolkit for analyzing, building, converting, packaging, and publishing T
 [![CI](https://img.shields.io/github/actions/workflow/status/informigados/tailwind-css-forge/backend-ci.yml?branch=main&label=CI)](https://github.com/informigados/tailwind-css-forge/actions/workflows/backend-ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](#-quick-start)
-[![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](#-quick-start)
+[![Node.js](https://img.shields.io/badge/Node.js-24_LTS-339933?logo=node.js&logoColor=white)](#-quick-start)
 [![Desktop](https://img.shields.io/badge/Desktop-Tauri-24C8DB?logo=tauri&logoColor=white)](#-quick-start)
 [![DeepWiki](docs/assets/deepwiki.svg)](https://deepwiki.com/informigados/tailwind-css-forge)
 
@@ -136,7 +136,7 @@ The launcher can:
 
 ## 📦 Installer-Ready Workflow
 
-The repository is already prepared for future packaging, without generating an executable yet.
+Windows installers are available in [GitHub Releases](https://github.com/informigados/tailwind-css-forge/releases). The installer includes the built interface. Python 3.12 or newer is required to start Forge, and Node.js with npm is required for Tailwind builds.
 
 ```bash
 python scripts/render_installer_assets.py
@@ -208,7 +208,7 @@ Builds projects that already use Tailwind directives such as `@tailwind`.
 
 ### `vite_build`
 
-Builds Vite-based projects and materializes final output directly into `dist/`.
+Builds Vite-based projects. Each new build saves its files in `artifacts/<build-id>/dist/` so exports and publishing use the selected build.
 
 ### `legacy_safe_mode`
 

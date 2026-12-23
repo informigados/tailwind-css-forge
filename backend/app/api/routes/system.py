@@ -5,7 +5,6 @@ from fastapi import APIRouter
 from app.schemas.system import PickDirectoryRequest, PickDirectoryResponse
 from app.utils.native_dialog import pick_directory
 
-
 router = APIRouter(tags=["system"])
 
 

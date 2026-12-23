@@ -179,7 +179,7 @@ def test_publish_build_ftp_uses_saved_profile_with_decrypted_password(client, tm
 
 
 def test_publish_build_sftp_supports_inline_credentials(client, tmp_path: Path) -> None:
-    project_id, build_id = _create_successful_build(client, tmp_path)
+    _, build_id = _create_successful_build(client, tmp_path)
     fake_sftp = FakePublisher("sftp")
     client.app.state.publish_service.publishers["sftp"] = fake_sftp
 

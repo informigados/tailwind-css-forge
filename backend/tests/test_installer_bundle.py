@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
-
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PREPARE_SCRIPT = REPO_ROOT / "scripts" / "prepare_installer_bundle.py"
@@ -100,12 +100,20 @@ def test_prepare_and_validate_installer_bundle(tmp_path: Path) -> None:
     assert report["ready"] is True
 
 
-def test_source_launcher_prepare_only() -> None:
-    launcher = REPO_ROOT / "scripts" / "launch_forge.py"
-    _ensure_frontend_dependencies()
+def test_source_launcher_prepare_only(tmp_path: Path) -> None:
+    for directory in ("backend", "frontend", "scripts"):
+        shutil.copytree(
+            REPO_ROOT / directory,
+            tmp_path / directory,
+            ignore=shutil.ignore_patterns(
+                ".venv", ".tmp", "*.egg-info", "__pycache__", "node_modules", "dist", "*.tsbuildinfo",
+            ),
+        )
+    shutil.copy2(REPO_ROOT / "forge-product.json", tmp_path)
+    launcher = tmp_path / "scripts" / "launch_forge.py"
     completed = subprocess.run(
         [sys.executable, str(launcher), "--prepare-only"],
-        cwd=REPO_ROOT,
+        cwd=tmp_path,
         check=False,
         capture_output=True,
         text=True,

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-
 DEFAULT_LOCALE = "pt-BR"
 FALLBACK_LOCALE = "en-US"
 SUPPORTED_LOCALES = ("pt-BR", "en-US")

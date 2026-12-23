@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 
 router = APIRouter()
 MAX_BUILD_SOCKET_IDLE_SECONDS = 300
@@ -12,6 +11,16 @@ MAX_BUILD_SOCKET_TOTAL_SECONDS = 1800
 
 @router.websocket("/ws/builds/{build_id}")
 async def build_progress_socket(build_id: str, websocket: WebSocket) -> None:
+    origin = websocket.headers.get("origin")
+    scheme = "https" if websocket.url.scheme == "wss" else "http"
+    if (
+        origin is not None
+        and origin != f"{scheme}://{websocket.url.netloc}"
+        and origin not in websocket.app.state.settings.allowed_origins
+    ):
+        await websocket.close(code=1008)
+        return
+
     await websocket.accept()
     started_at = asyncio.get_running_loop().time()
     last_change_at = started_at
@@ -52,5 +61,7 @@ async def build_progress_socket(build_id: str, websocket: WebSocket) -> None:
             await asyncio.sleep(0.5)
     except WebSocketDisconnect:
         return
-    finally:
-        await websocket.close()
+    except HTTPException:
+        await websocket.close(code=1008)
+        return
+    await websocket.close()

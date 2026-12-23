@@ -22,7 +22,7 @@ class BuildSummary(BaseModel):
 
 
 class BuildStartRequest(BaseModel):
-    minify: bool = True
+    minify: bool | None = None
 
 
 class BuildResultPayload(BaseModel):

@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import venv
@@ -97,18 +98,27 @@ def install_backend_dependencies(python_executable: Path) -> None:
     print("Verificando dependencias do backend...")
     app_root = resolve_app_root()
     backend_dir = app_root / "backend"
+    installed_layout = is_installed_layout(app_root)
     runtime_dir = resolve_runtime_dir(
         app_root,
-        installed_layout=is_installed_layout(app_root),
+        installed_layout=installed_layout,
         create=False,
     )
     stamp_path = runtime_dir / "setup" / "backend.stamp"
-    if _is_stamp_current(stamp_path, [backend_dir / "pyproject.toml"]):
+    app_dependencies = [backend_dir / "pyproject.toml", backend_dir / "pyproject.lock"]
+    if _is_stamp_current(stamp_path, app_dependencies):
         print("Backend ja esta atualizado.")
         return
 
     run([str(python_executable), "-m", "pip", "install", "--upgrade", "pip"], cwd=backend_dir)
-    run([str(python_executable), "-m", "pip", "install", "-e", "."], cwd=backend_dir)
+    if installed_layout:
+        # Setuptools needs a writable source directory while building the wheel.
+        with tempfile.TemporaryDirectory(prefix="forge-backend-") as temporary:
+            build_source = Path(temporary) / "backend"
+            shutil.copytree(backend_dir, build_source, ignore=shutil.ignore_patterns("__pycache__"))
+            run([str(python_executable), "-m", "pip", "install", "."], cwd=build_source)
+    else:
+        run([str(python_executable), "-m", "pip", "install", "-e", "."], cwd=backend_dir)
     _write_stamp(stamp_path)
 
 
@@ -122,11 +132,11 @@ def install_frontend_dependencies(frontend_dir: Path, runtime_dir: Path, *, inst
 
     stamp_path = runtime_dir / "setup" / "frontend.stamp"
     dependency_inputs = [frontend_dir / "package.json", frontend_dir / "package-lock.json"]
-    if _is_stamp_current(stamp_path, dependency_inputs):
+    if _is_stamp_current(stamp_path, dependency_inputs) and (frontend_dir / "node_modules" / "vite").is_dir():
         print("Frontend ja esta atualizado.")
         return
 
-    run(["npm", "install", "--ignore-scripts", "--no-fund", "--no-audit"], cwd=frontend_dir)
+    run(["npm", "ci", "--ignore-scripts", "--no-fund", "--no-audit"], cwd=frontend_dir)
     _write_stamp(stamp_path)
 
 
@@ -142,7 +152,9 @@ def build_frontend_if_needed(frontend_dir: Path, *, installed_layout: bool) -> N
     sources = [
         frontend_dir / "index.html",
         frontend_dir / "package.json",
+        frontend_dir / "package-lock.json",
         frontend_dir / "vite.config.ts",
+        *list((frontend_dir / "public").rglob("*")),
         *list((frontend_dir / "src").rglob("*")),
     ]
     if dist_index.exists() and dist_index.stat().st_mtime >= max(path.stat().st_mtime for path in sources if path.exists()):

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import HTTPException, status
 
 from app.db.session import Database
@@ -13,10 +15,15 @@ class ProjectService:
         self.database = database
         self.workspace_service = workspace_service
 
-    def import_project(self, source_path_raw: str) -> ProjectSummary:
+    def import_project(self, source_path_raw: str, *, workspace_root: Path | None = None) -> ProjectSummary:
         source_path = self.workspace_service.validate_source_path(source_path_raw)
+        if workspace_root is not None and workspace_root.resolve().is_relative_to(source_path):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="O diretório de workspaces deve ficar fora do projeto original.",
+            )
         project_id = self.workspace_service.new_project_id()
-        workspace_path = self.workspace_service.create_workspace(project_id)
+        workspace_path = self.workspace_service.create_workspace(project_id, root=workspace_root)
         workspace_meta = self.workspace_service.populate_workspace(source_path, workspace_path)
         timestamp = utc_now_iso()
 

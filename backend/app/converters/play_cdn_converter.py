@@ -1,13 +1,12 @@
 from __future__ import annotations
 
+import ntpath
 import os
 import re
-import ntpath
 from pathlib import Path
 
 from app.core.build_context import BuildContext
 from app.utils.fs import iter_files
-
 
 SCRIPT_PATTERN = re.compile(
     r"<script[^>]+src=[\"'][^\"']*(?:@tailwindcss/browser|cdn\.tailwindcss\.com)[^\"']*[\"'][^>]*>\s*</script>",
