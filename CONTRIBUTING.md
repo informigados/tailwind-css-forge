@@ -14,6 +14,8 @@ Contributions should preserve these qualities:
 - 🧪 verifiable changes
 - 🖥️ installer-ready compatibility
 
+Record user-facing changes in the README changelog under **Unreleased**. Move those entries under the release version when publishing a release.
+
 ## 🐛 Before Opening an Issue
 
 Please try to include:
@@ -43,7 +45,7 @@ Please try to include:
 
 ```bash
 cd backend
-python -m pip install -e .[dev]
+python -m pip install -e ".[dev]"
 python -m ruff check app tests
 python -m pytest
 ```
@@ -52,24 +54,25 @@ python -m pytest
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run build
 npm run test
+npx playwright install chromium
 npm run test:e2e
 ```
 
 ### Desktop
 
 ```bash
-cd desktop
-npm install
-cd src-tauri
-cargo check
+cd desktop/src-tauri
+cargo check --locked
 ```
 
 ### Launcher and installer-ready validation
 
 ```bash
+npm --prefix frontend ci
+npm --prefix frontend run build
 python scripts/render_installer_assets.py
 python scripts/prepare_installer_bundle.py --force
 python scripts/validate_installer_bundle.py

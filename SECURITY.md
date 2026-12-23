@@ -49,11 +49,12 @@ The current implementation already follows these principles:
 - imported projects are copied into isolated workspaces
 - original project files are not modified directly
 - builds operate from workspace data
-- publishing uses `dist` artifacts only
+- publishing uses artifacts from the selected successful build
 - secrets are stored locally with encryption
 - build execution is constrained through internal allowlists
 - launcher dependency installation avoids package lifecycle scripts in sensitive flows
-- FTP publishing prefers explicit TLS and SFTP supports explicit host-key policy
+- FTP publishing defaults to explicit TLS with certificate and hostname verification. SFTP supports explicit host-key policies.
+- the local API and build WebSocket restrict browser origins
 - installer-ready validation checks staged layout integrity
 
 ## ⚠️ Responsible Disclosure
@@ -78,19 +79,8 @@ The following are generally out of scope unless they lead to a real security imp
 
 When security-relevant fixes are made, related documentation and validation flows should be updated together when appropriate.
 
-## 📌 Known Upstream Advisory Constraints
+## 📌 Resolved Desktop Dependency Advisory
 
-As of **Q2 2026**, the repository has one tracked advisory that cannot be fully resolved from this codebase alone:
-
-- `RUSTSEC-2024-0429` / `GHSA-wrw7-89jp-8q8g` (`glib::VariantStrIter`) in `desktop/src-tauri/Cargo.lock`
-- root cause: transitive dependency chain from `tauri` GTK stack (`gtk 0.18` -> `glib 0.18.5`)
-- current constraint: `tauri 2.10.3` resolves to `gtk ^0.18`, and no patched `glib 0.18.x` release exists on crates.io
-- status: tracked as upstream-blocked; update immediately when Tauri/GTK dependency line moves to a patched `glib` major/minor
-
-Operational mitigation:
-
-- keep weekly cargo dependency updates enabled in Dependabot
-- keep frontend and non-blocked Rust advisories patched immediately
-- review and re-check this advisory on every Tauri upgrade cycle
+Version 1.1.0 upgraded Tauri and removed the vendored GLib 0.18.5 copy associated with `RUSTSEC-2024-0429` / `GHSA-wrw7-89jp-8q8g`. The desktop lockfile now resolves to the GLib 0.22 series. [Release v1.1.0](https://github.com/informigados/tailwind-css-forge/releases/tag/v1.1.0)
 
 Thank you for helping keep Tailwind CSS Forge safe for local development and future desktop distribution.
